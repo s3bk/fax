@@ -1475,3 +1475,24 @@ fn byte_budget_truncation_is_reported_as_limit_exceeded_not_invalid() {
         }
     }
 }
+
+#[test]
+fn zero_byte_budget_is_limit_exceeded_not_invalid() {
+    use fax::unified::Decoder;
+    use std::convert::Infallible;
+
+    // A 1-row G4 stream with `max_input_bytes = Some(0)`: nothing may be
+    // decoded, and the answer is a cut, not damage. The decoder may pull the
+    // single documented probe byte to tell EOF from truncation; `bytes_used`
+    // hides it, so the exact-input accounting stays at zero.
+    let data = [0x80u8, 0x80];
+    let mut opts = DecodeOptions::new(EncodingMode::Group4, 8, None);
+    opts.rows_are_byte_aligned = true;
+    opts.allow_eof = true;
+    opts.limits = Some(Limits::new(Some(1024), Some(0)));
+
+    let mut dec = Decoder::new(data.iter().copied().map(Ok::<u8, Infallible>), opts).unwrap();
+    assert!(matches!(dec.advance(), Err(Error::LimitExceeded)));
+    assert_eq!(dec.bytes_used(), 0);
+    assert!(dec.bytes_consumed() <= 1);
+}
